@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Frost</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #0f172a; color: #e2e8f0; max-width: 900px; margin: 40px auto; padding: 20px; text-align: center; }
+  h1 { color: #38bdf8; }
+  button { font-size: 20px; padding: 15px 30px; border: none; border-radius: 999px; background: #38bdf8; color: #0f172a; font-weight: bold; cursor: pointer; }
+  button.ouvindo { background: #ef4444; color: white; }
+  .caixas { display: flex; gap: 16px; margin-top: 20px; }
+  .box { flex: 1; background: #1e293b; border-radius: 12px; padding: 15px; text-align: left; min-height: 120px; white-space: pre-wrap; }
+  .dica { color: #94a3b8; font-size: 14px; margin-top: 15px; }
+  #status { margin-top: 10px; font-weight: bold; }
+  @media (max-width: 600px) {
+    .caixas { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+  <h1>FROST</h1>
+  <button id="btn">🎤 Iniciar escuta</button>
+  <div id="status">Parado</div>
+
+  <div class="caixas">
+    <div class="box" id="ouvido">O que você falar aparece aqui...</div>
+    <div class="box" id="resposta">A resposta do Frost aparece aqui...</div>
+  </div>
+
+  <p class="dica">Precisa usar o Chrome e permitir o microfone. O texto que você falar também aparece no console do terminal onde o Node está rodando.</p>
+
+<script>
+  const btn = document.getElementById("btn");
+  const statusEl = document.getElementById("status");
+  const ouvidoEl = document.getElementById("ouvido");
+  const respostaEl = document.getElementById("resposta");
+
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) {
+    statusEl.textContent = "Seu navegador não suporta reconhecimento de voz. Usa o Chrome.";
+  }
+
+  const rec = new Rec();
+  rec.lang = "pt-BR";
+  rec.continuous = true;
+  rec.interimResults = true;
+
+  let ouvindo = false;
+  let ultimoEnviado = "";
+
+  function falar(texto) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = "pt-BR";
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  }
+
+  async function enviar(texto) {
+    if (texto === ultimoEnviado) return;
+    ultimoEnviado = texto;
+    ouvidoEl.textContent = 'Você disse: "' + texto + '"';
+    try {
+      const r = await fetch("/comando", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texto }),
+      });
+      const data = await r.json();
+      respostaEl.textContent = "Frost: " + data.resposta;
+      falar(data.resposta);
+    } catch (e) {
+      respostaEl.textContent = "Erro ao falar com o Frost. Vê se o Node tá rodando.";
+    }
+  }
+
+  rec.onresult = (event) => {
+    let final = "";
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) final += t;
+      else interim += t;
+    }
+    if (interim) ouvidoEl.textContent = 'Ouvindo: "' + interim + '"';
+    if (final.trim()) enviar(final.trim());
+  };
+
+  rec.onend = () => {
+    // Se ainda era pra estar ouvindo, reinicia sozinho
+    if (ouvindo) { try { rec.start(); } catch(e) {} }
+  };
+
+  rec.onerror = (e) => {
+    statusEl.textContent = "Erro no microfone: " + e.error + " - permite o mic no Chrome e tenta de novo.";
+    // Se o Chrome negou o mic, para de tentar reiniciar sozinho
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      ouvindo = false;
+      btn.textContent = "🎤 Iniciar escuta";
+      btn.classList.remove("ouvindo");
+    }
+  };
+
+  btn.onclick = () => {
+    if (!ouvindo) {
+      ouvindo = true;
+      try { rec.start(); } catch(e) {}
+      btn.textContent = "⏹️ Parar escuta";
+      btn.classList.add("ouvindo");
+      statusEl.textContent = "Ouvindo... pode falar";
+    } else {
+      ouvindo = false;
+      try { rec.stop(); } catch(e) {}
+      btn.textContent = "🎤 Iniciar escuta";
+      btn.classList.remove("ouvindo");
+      statusEl.textContent = "Parado";
+    }
+  };
+</script>
+</body>
+</html>
